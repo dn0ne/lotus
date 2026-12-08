@@ -329,4 +329,11 @@
 
     <string name="copy_error">Скопіювати помилку</string>
     <string name="select_all">Обрати всі</string>
+
+    <string name="widget_description">Керування відтворенням з головного екрана</string>
+    <string name="widget_nothing_playing">Нічого не відтворюється</string>
+    <string name="widget_play">Відтворити</string>
+    <string name="widget_pause">Пауза</string>
+    <string name="widget_previous">Попередній</string>
+    <string name="widget_next">Наступний</string>
 </resources>

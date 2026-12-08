@@ -23,6 +23,7 @@ import com.dn0ne.player.app.domain.lyrics.Lyrics
 import com.dn0ne.player.app.domain.lyrics.toSyncedLyrics
 import com.dn0ne.player.app.domain.metadata.Metadata
 import com.dn0ne.player.app.domain.playback.PlaybackMode
+import com.dn0ne.player.app.domain.playback.applyPlaybackMode
 import com.dn0ne.player.app.domain.result.DataError
 import com.dn0ne.player.app.domain.result.Result
 import com.dn0ne.player.app.domain.sort.sortedBy
@@ -1352,22 +1353,7 @@ class PlayerViewModel(
     }
 
     private fun setPlayerPlaybackMode(playbackMode: PlaybackMode) {
-        when (playbackMode) {
-            PlaybackMode.Repeat -> {
-                player?.repeatMode = Player.REPEAT_MODE_ALL
-                player?.shuffleModeEnabled = false
-            }
-
-            PlaybackMode.RepeatOne -> {
-                player?.repeatMode = Player.REPEAT_MODE_ONE
-                player?.shuffleModeEnabled = false
-            }
-
-            PlaybackMode.Shuffle -> {
-                player?.repeatMode = Player.REPEAT_MODE_ALL
-                player?.shuffleModeEnabled = true
-            }
-        }
+        player?.applyPlaybackMode(playbackMode)
     }
 
     private fun readLyricsFromTag(track: Track): Lyrics? {
