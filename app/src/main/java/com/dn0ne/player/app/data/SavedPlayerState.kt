@@ -23,6 +23,9 @@ class SavedPlayerState(context: Context) {
             }
         }
 
+    val hasPlaylist: Boolean
+        get() = sharedPreferences.getString(playlistKey, null).let { it != null && it != "null" }
+
     var playbackMode: PlaybackMode
         get() = PlaybackMode.entries[sharedPreferences.getInt(playbackModeKey, 0)]
         set(value) {

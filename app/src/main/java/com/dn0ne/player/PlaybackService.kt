@@ -16,11 +16,23 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import androidx.media3.session.MediaSessionService
+import com.dn0ne.player.app.data.SavedPlayerState
+import com.dn0ne.player.app.domain.playback.applyPlaybackMode
 import com.dn0ne.player.core.data.Settings
+import com.dn0ne.player.widget.PlayerWidgetUpdater
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.android.get
@@ -210,6 +222,9 @@ class EqualizerController(context: Context) {
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private val equalizerController = get<EqualizerController>()
+    private val savedPlayerState = get<SavedPlayerState>()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var widgetUpdater: PlayerWidgetUpdater? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -237,6 +252,11 @@ class PlaybackService : MediaSessionService() {
             }
         })
 
+        widgetUpdater = PlayerWidgetUpdater(
+            context = this,
+            hasSavedQueue = { savedPlayerState.hasPlaylist }
+        ).also { player.addListener(it) }
+
         SleepTimer.addOnFinishCallback {
             player.stop()
         }
@@ -254,6 +274,13 @@ class PlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(pendingIntent)
+            .setCallback(object : MediaSession.Callback {
+                @OptIn(UnstableApi::class)
+                override fun onPlaybackResumption(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo
+                ): ListenableFuture<MediaItemsWithStartPosition> = restoreSavedQueue()
+            })
             .build()
     }
 
@@ -268,7 +295,53 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    /**
+     * Restores the last queue when playback is requested while the player is empty,
+     * e.g. from the widget after the app was closed.
+     */
+    @OptIn(UnstableApi::class)
+    private fun restoreSavedQueue(): ListenableFuture<MediaItemsWithStartPosition> {
+        val future = SettableFuture.create<MediaItemsWithStartPosition>()
+
+        serviceScope.launch {
+            try {
+                val (playlist, track, playbackMode) = withContext(Dispatchers.IO) {
+                    Triple(
+                        savedPlayerState.playlist,
+                        savedPlayerState.track,
+                        savedPlayerState.playbackMode
+                    )
+                }
+
+                if (playlist == null || playlist.trackList.isEmpty()) {
+                    future.setException(IllegalStateException("There is no saved queue to resume"))
+                    return@launch
+                }
+
+                mediaSession?.player?.applyPlaybackMode(playbackMode)
+
+                val startIndex = playlist.trackList
+                    .indexOfFirst { it.uri == track?.uri }
+                    .coerceAtLeast(0)
+
+                future.set(
+                    MediaItemsWithStartPosition(
+                        playlist.trackList.map { it.mediaItem },
+                        startIndex,
+                        0L
+                    )
+                )
+            } catch (e: Exception) {
+                future.setException(e)
+            }
+        }
+
+        return future
+    }
+
     override fun onDestroy() {
+        serviceScope.cancel()
+        widgetUpdater?.onPlayerReleased()
         equalizerController.releaseEqualizer()
         SleepTimer.stop()
         mediaSession?.run {
